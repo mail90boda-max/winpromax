@@ -1,0 +1,49 @@
+name: Windows-Build-Env
+
+on: workflow_dispatch
+
+jobs:
+  build-test:
+    runs-on: windows-2022
+    timeout-minutes: 360
+
+    steps:
+      - name: Setup Network & Tools
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          choco install tailscale ffmpeg internet-download-manager -y --no-progress
+          Start-Sleep -Seconds 5
+          & "C:\Program Files\Tailscale\tailscale.exe" up --authkey="$env:TS_AUTHKEY" --hostname="win-dev-box" --unattended
+
+      - name: Configure Chrome IDM Extension & Arabic Keyboard
+        run: |
+          # 1. تثبيت إضافة IDM على Google Chrome تلقائياً عبر السياسات
+          $chromePolicy = "HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist"
+          if (!(Test-Path $chromePolicy)) { New-Item -Path $chromePolicy -Force | Out-Null }
+          New-ItemProperty -Path $chromePolicy -Name "1" -Value "ngpampappnmepgilojfohadhhmbhlaek;https://clients2.google.com/service/update2/crx" -PropertyType String -Force | Out-Null
+
+          # 2. إضافة الكيبورد العربي (مصر) تلقائياً فور دخول المستخدم
+          $startupBat = "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\add_arabic.bat"
+          '@echo off
+          powershell -WindowStyle Hidden -Command "$l = Get-WinUserLanguageList; if ($l.LanguageTag -notcontains ''ar-EG'') { $l.Add(''ar-EG''); Set-WinUserLanguageList $l -Force }"' | Out-File -FilePath $startupBat -Encoding ascii
+
+      - name: Configure Environment & User
+        run: |
+          net user adminuser P@ssword1234! /add
+          net localgroup administrators adminuser /add
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -name "fDenyTSConnections" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -name "UserAuthentication" -Value 1
+
+      - name: Run Session
+        run: |
+          $ip = & "C:\Program Files\Tailscale\tailscale.exe" ip -4
+          Write-Host "=========================================="
+          Write-Host "IP:       $ip"
+          Write-Host "Username: adminuser"
+          Write-Host "Password: P@ssword1234!"
+          Write-Host "=========================================="
+          for ($i = 1; $i -le 350; $i++) {
+            Start-Sleep -Seconds 60
+          }
